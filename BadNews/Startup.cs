@@ -5,26 +5,26 @@ using BadNews.Repositories.Weather;
 using BadNews.Validation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.DataAnnotations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
-using System;
+using BadNews.Hubs;
+using BadNews.Repositories.Comments;
 
 namespace BadNews
 {
     public class Startup
     {
-        private readonly IWebHostEnvironment env;
-        private readonly IConfiguration configuration;
+        private readonly IWebHostEnvironment _env;
+        private readonly IConfiguration _configuration;
 
         // В конструкторе уже доступна информация об окружении и конфигурация
         public Startup(IWebHostEnvironment env, IConfiguration configuration)
         {
-            this.env = env;
-            this.configuration = configuration;
+            _env = env;
+            _configuration = configuration;
         }
 
         // В этом методе добавляются сервисы в DI-контейнер
@@ -34,39 +34,31 @@ namespace BadNews
             services.AddSingleton<INewsModelBuilder, NewsModelBuilder>();
             services.AddSingleton<IValidationAttributeAdapterProvider, StopWordsAttributeAdapterProvider>();
             services.AddSingleton<IWeatherForecastRepository, WeatherForecastRepository>();
-            services.Configure<OpenWeatherOptions>(configuration.GetSection("OpenWeather"));
+            services.AddSingleton<CommentsRepository>();
+            services.Configure<OpenWeatherOptions>(_configuration.GetSection("OpenWeather"));
             services.AddResponseCompression(options =>
             {
                 options.EnableForHttps = true;
             });
+            services.AddSignalR();
+            services.AddServerSideBlazor();
             services.AddMemoryCache();
             var mvcBuilder = services.AddControllersWithViews();
-            if (env.IsDevelopment())
+            if (_env.IsDevelopment())
                 mvcBuilder.AddRazorRuntimeCompilation();
         }
 
         // В этом методе конфигурируется последовательность обработки HTTP-запроса
         public void Configure(IApplicationBuilder app)
         {
-            if (env.IsDevelopment())
+            if (_env.IsDevelopment())
                 app.UseDeveloperExceptionPage();
             else
                 app.UseExceptionHandler("/Errors/Exception");
 
             app.UseHttpsRedirection();
             app.UseResponseCompression();
-            app.UseStaticFiles(new StaticFileOptions()
-            {
-                OnPrepareResponse = options =>
-                {
-                    options.Context.Response.GetTypedHeaders().CacheControl =
-                        new Microsoft.Net.Http.Headers.CacheControlHeaderValue()
-                        {
-                            Public = false,
-                            MaxAge = TimeSpan.FromDays(1)
-                        };
-                }
-            });
+            app.UseStaticFiles();
             app.UseSerilogRequestLogging();
             app.UseStatusCodePagesWithReExecute("/StatusCode/{0}");
 
@@ -80,6 +72,8 @@ namespace BadNews
                     action = "StatusCode"
                 });
                 endpoints.MapControllerRoute("default", "{controller=News}/{action=Index}/{id?}");
+                endpoints.MapBlazorHub();
+                endpoints.MapHub<CommentsHub>("/commentsHub");
             });
             app.MapWhen(context => context.Request.IsElevated(), branchApp =>
             {
