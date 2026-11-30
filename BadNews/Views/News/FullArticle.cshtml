@@ -1,4 +1,6 @@
-﻿@using BadNews.Elevation
+﻿@using BadNews.BlazorComponents
+@using BadNews.Elevation
+@using Microsoft.AspNetCore.Mvc.Rendering
 @model BadNews.Models.News.FullArticleModel
 
 <main role="main" class="container">
@@ -17,6 +19,7 @@
                     </form>
                 }
                 @Html.Raw(Model.Article.ContentHtml)
+                @(await Html.RenderComponentAsync<Comments>(RenderMode.ServerPrerendered, new { ArticleId = Model.Article.Id }))
             </div>
         </div>
 
