@@ -1,0 +1,123 @@
+@using BadNews.Repositories.Comments
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.Extensions.Logging
+@using System.Net.Http
+@inject CommentsRepository commentsRepository;
+@inject NavigationManager navigationManager
+@inject ILogger<Comments> logger
+@implements IAsyncDisposable
+<div>
+    <label>
+        Пользователь: <input @bind="userInput"/>
+    </label>
+    <label>
+        Сообщение: <input @bind="messageInput"/>
+    </label>
+    <div>
+        <button @onclick="Send" disabled="@(!isConnected)">Отправить</button>
+    </div>
+    @foreach (var comment in comments)
+    {
+        <li>@RenderComment(comment)</li>
+    }
+</div>
+
+@code {
+    private HubConnection hubConnection;
+    private List<Comment> comments = new();
+    private bool isConnected = false;
+
+    private string userInput;
+    private string messageInput;
+
+    [Parameter]
+    public Guid ArticleId { get; set; }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        parameters.SetParameterProperties(this);
+        comments = commentsRepository.GetComments(ArticleId).ToList();
+        return base.SetParametersAsync(parameters);
+    }
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await ConnectToHubAsync();
+    }
+
+    private async Task ConnectToHubAsync()
+    {
+        try
+        {
+            var uri = navigationManager.ToAbsoluteUri($"/commentsHub?newsId={ArticleId}");
+            
+            logger.LogInformation("Connecting to SignalR hub at {Uri}", uri);
+            
+            hubConnection = new HubConnectionBuilder()
+                .WithUrl(uri, options =>
+                {
+                    options.HttpMessageHandlerFactory = _ =>
+                    {
+                        var handler = new HttpClientHandler();
+                        handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                        return handler;
+                    };
+                })
+                .ConfigureLogging(logging => logging.AddConsole().SetMinimumLevel(LogLevel.Debug))
+                .Build();   
+            
+            hubConnection.On<string, string>("ReceiveComment", (user, message) =>
+            {
+                logger.LogInformation("Received comment: {User} - {Message}", user, message);
+                var comment = new Comment(user, message);
+                comments.Add(comment);
+                StateHasChanged();
+            });
+
+            hubConnection.Closed += async (error) =>
+            {
+                logger.LogWarning("SignalR connection closed: {Error}", error?.Message);
+                isConnected = false;
+                await Task.Delay(5000);
+                await ConnectToHubAsync();
+            };
+
+            await hubConnection.StartAsync().ConfigureAwait(false);
+            isConnected = true;
+            logger.LogInformation("SignalR connection started successfully");
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to connect to SignalR hub");
+            isConnected = false;
+        }
+    }
+
+    private async Task Send()
+    {
+        if (hubConnection is not null && isConnected)
+        {
+            try
+            {
+                logger.LogInformation("Sending comment: {User} - {Message}", userInput, messageInput);
+                await hubConnection.SendAsync("SendComment", userInput, messageInput);
+                userInput = "";
+                messageInput = "";
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to send comment");
+            }
+        }
+    }
+    
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+
+    private string RenderComment(Comment comment) => $"{comment.User} говорит: {comment.Value}";
+}
