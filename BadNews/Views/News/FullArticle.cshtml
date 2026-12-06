@@ -1,6 +1,8 @@
 ﻿@using BadNews.Elevation
 @model BadNews.Models.News.FullArticleModel
 
+<script src="/lib/jquery/dist/jquery.min.js"></script>
+
 <main role="main" class="container">
     <div class="row">
         <div class="col-md-8 news-main">
@@ -17,6 +19,7 @@
                     </form>
                 }
                 @Html.Raw(Model.Article.ContentHtml)
+                <ul id="comments"></ul>
             </div>
         </div>
 
@@ -32,3 +35,15 @@
         <a href="#">Наверх</a>
     </p>
 </footer>
+
+<script>
+    $.get(`/api/news/@Model.Article.Id.ToString()/comments`, function (data) {
+        const comments = document.getElementById("comments");
+
+        for (const comment of data.comments) {
+            const item = document.createElement("li");
+            item.textContent = `${comment.user} говорит: ${comment.value}`;
+            comments.appendChild(item);
+        }
+    });
+</script>
