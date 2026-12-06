@@ -2,6 +2,7 @@
 @model BadNews.Models.News.FullArticleModel
 
 <script src="/lib/jquery/dist/jquery.min.js"></script>
+<script src="/js/signalr/dist/browser/signalr.js"></script>
 
 <main role="main" class="container">
     <div class="row">
@@ -19,6 +20,15 @@
                     </form>
                 }
                 @Html.Raw(Model.Article.ContentHtml)
+                <label>
+                    Пользователь <input id="userInput">
+                </label>
+                <label>
+                    Комментарий <input id="commentInput">
+                </label>
+                <div>
+                    <button id="sendButton" type="button" disabled>Отправить</button>
+                </div>
                 <ul id="comments"></ul>
             </div>
         </div>
@@ -37,13 +47,31 @@
 </footer>
 
 <script>
-    $.get(`/api/news/@Model.Article.Id.ToString()/comments`, function (data) {
-        const comments = document.getElementById("comments");
+    const comments = document.getElementById("comments");
+    const sendButton = document.getElementById("sendButton");
 
+    function appendComment(user, message) {
+        const item = document.createElement("li");
+        item.textContent = `${user} говорит: ${message}`;
+        comments.appendChild(item);
+    }
+
+    $.get(`/api/news/@Model.Article.Id.ToString()/comments`, function (data) {
         for (const comment of data.comments) {
-            const item = document.createElement("li");
-            item.textContent = `${comment.user} говорит: ${comment.value}`;
-            comments.appendChild(item);
+            appendComment(comment.user, comment.value);
         }
+    });
+
+    const connection = new signalR.HubConnectionBuilder().withUrl("/commentsHub").build();
+    connection.on("ReceiveComment", appendComment);
+
+    connection.start().then(function () {
+        sendButton.disabled = false;
+    }).catch(console.error);
+
+    sendButton.addEventListener("click", function () {
+        const user = document.getElementById("userInput").value;
+        const message = document.getElementById("commentInput").value;
+        connection.invoke("SendComment", user, message).catch(console.error);
     });
 </script>
