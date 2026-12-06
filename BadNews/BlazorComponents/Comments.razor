@@ -1,0 +1,75 @@
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using System.Threading.Tasks
+@using BadNews.Repositories.Comments
+@using Microsoft.AspNetCore.SignalR.Client
+@inject CommentsRepository CommentsRepository
+@inject NavigationManager NavigationManager
+@implements IAsyncDisposable
+
+<div>
+    <label>
+        Пользователь: <input @bind="userInput" />
+    </label>
+    <label>
+        Сообщение: <input @bind="messageInput" />
+    </label>
+    <div>
+        <button type="button" @onclick="Send" disabled="@(!IsConnected)">Отправить</button>
+    </div>
+    <ul>
+        @foreach (var comment in comments)
+        {
+            <li>@comment.User говорит: @comment.Value</li>
+        }
+    </ul>
+</div>
+
+@code {
+    private HubConnection hubConnection;
+    private List<Comment> comments = new();
+    private string userInput = string.Empty;
+    private string messageInput = string.Empty;
+
+    [Parameter]
+    public Guid ArticleId { get; set; }
+
+    private bool IsConnected => hubConnection?.State == HubConnectionState.Connected;
+
+    protected override void OnParametersSet()
+    {
+        comments = CommentsRepository.GetComments(ArticleId).ToList();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(NavigationManager.ToAbsoluteUri("commentsHub"))
+            .Build();
+
+        hubConnection.On<string, string>("ReceiveComment", (user, message) => InvokeAsync(() =>
+        {
+            comments.Add(new Comment(user, message));
+            StateHasChanged();
+        }));
+
+        await hubConnection.StartAsync();
+        StateHasChanged();
+    }
+
+    private async Task Send()
+    {
+        if (IsConnected)
+            await hubConnection.SendAsync("SendComment", userInput, messageInput);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null)
+            await hubConnection.DisposeAsync();
+    }
+}
